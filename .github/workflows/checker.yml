@@ -1,0 +1,39 @@
+name: checker
+on:
+  workflow_dispatch:
+    inputs:
+      sha: {description: "shrincs.review commit", required: true}
+  push:
+    paths: ["drafts/**"]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: job}
+      - name: Checkout upstream at the commit
+        run: |
+          SHA="${{ inputs.sha }}"; [ -n "$SHA" ] || SHA=$(cat job/SHA)
+          t=$(date +%s)
+          git init -q up && cd up && git remote add origin https://github.com/shrincsnet/shrincs.review.git
+          git fetch -q --depth 1 origin "$SHA" && git checkout -q FETCH_HEAD
+          echo "checkout_s=$(( $(date +%s)-t ))" | tee -a $GITHUB_STEP_SUMMARY
+      - uses: oven-sh/setup-bun@v2
+        with: {bun-version: 1.4.5}
+      - name: Install checker deps
+        working-directory: up
+        run: |
+          t=$(date +%s)
+          bun install --frozen-lockfile --ignore-scripts --filter ./checker >/dev/null
+          echo "install_s=$(( $(date +%s)-t ))" | tee -a $GITHUB_STEP_SUMMARY
+      - name: Validate drafts
+        working-directory: up
+        run: |
+          cp -r ../job/drafts/. .
+          args=$(cd ../job/drafts && find . -type f -name '*.md' | sed 's|^\./|--path=|')
+          /usr/bin/time -v bun --smol checker/src/cli.ts validate . --json $args > ../report.json 2> ../time.txt || true
+          grep -E "Elapsed|Maximum resident" ../time.txt | tee -a $GITHUB_STEP_SUMMARY
+          head -c 400 ../report.json; echo
+      - uses: actions/upload-artifact@v4
+        with: {name: report, path: report.json}
