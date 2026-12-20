@@ -1,4 +1,6 @@
 name: checker
+# Same as checker.yml (report artifact unchanged) plus the steps of upstream's `record-pr` job, run at the requested sha;
+# their results go to the `extra` artifact. Extra steps never fail the run: the harness reads extra.json.
 on:
   workflow_dispatch:
 jobs:
@@ -34,3 +36,11 @@ jobs:
           head -c 400 ../report.json; echo
       - uses: actions/upload-artifact@v4
         with: {name: report, path: report.json}
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: record-pr steps (upstream ci.yml)
+        working-directory: up
+        run: bash ../job/extra.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: extra, path: extra.json}
